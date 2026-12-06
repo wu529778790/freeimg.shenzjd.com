@@ -108,8 +108,13 @@ jobs:
             fi
             echo "env 文件: $ENV_FILE"
 
-            echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u ${{ github.actor }} --password-stdin
-            sudo docker pull "$IMAGE"
+            # 凭据只给本次拉取用：写进临时 config 目录，不碰 /root/.docker/config.json。
+            # 全局配置里一旦留了 token，拉第三方公开镜像（如 umami-software/umami）会被 GHCR
+            # 当成「已认证但无权访问」直接 denied，而不是回退匿名（2026-12-06 实证）。
+            GHCR_CFG="$(mktemp -d)"
+            echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker --config "$GHCR_CFG" login ghcr.io -u ${{ github.actor }} --password-stdin
+            sudo docker --config "$GHCR_CFG" pull "$IMAGE"
+            sudo rm -rf "$GHCR_CFG"
             sudo docker stop "$CONTAINER" || true
             sudo docker rm "$CONTAINER" || true
             # HOSTNAME=0.0.0.0：Next standalone 会把 Docker 注入的 HOSTNAME（容器主机名→
