@@ -24,6 +24,13 @@ export default function RootLayout({
     <html lang="zh-CN">
       <head>
         <link rel="icon" href="/vite.svg" />
+        {/* 自建 Umami 统计（analytics.shenzjd.com） */}
+        <script
+          defer
+          src="https://analytics.shenzjd.com/script.js"
+          data-website-id="e324f750-7b36-4524-8db5-3c3d028e06dc"
+          data-domains="freeimg.shenzjd.com"
+        />
       </head>
       <body>
         {/* 站点导航（组件内部自动加载 wx-auth-sdk 并静默 init，右上角自带登录头像） */}
