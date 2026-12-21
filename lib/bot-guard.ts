@@ -12,6 +12,8 @@ import { clientIp } from './api-log'
  * 判定口径(用户拍板:不是真人直接封,不做累计阈值放行):
  *  0. IP 落在整段拉黑名单(BLOCK_CIDRS)→ 立即封
  *  1. UA 不像真实浏览器(python/curl/axios/go/node-fetch/headless...) → 立即封
+ *     (搜索引擎爬虫 Googlebot/bingbot/Baiduspider 等除外:它们不是真人、也不满足
+ *      浏览器 UA 形态,但页面必须能被收录,走单独的高额度频率闸,不碰 UA 闸)
  *  2. 同 IP 60 秒内请求数超阈值(默认 40) → 立即封
  *  3. 同 IP 60 秒内大分页(pageSize>50)请求超阈值(默认 8) → 立即封
  *
@@ -122,6 +124,18 @@ const hits = new Map<string, HitEntry>()
 const BROWSER_UA_RE = /^Mozilla\/5\.0\s*\([^)]*(?:Windows NT|Macintosh|Mac OS X|X11|Linux|Android|iPhone|iPad|iPod|CPU OS|CPU iPhone|CrOS)[^)]*\)/
 /** 伪装成浏览器的自动化工具(UA 里会留痕) */
 const AUTOMATION_RE = /HeadlessChrome|PhantomJS|Puppeteer|Playwright|Selenium|webdriver/i
+
+/**
+ * 搜索引擎爬虫 UA。它们本来就不满足 BROWSER_UA_RE(不是真人浏览器),
+ * 若走 UA 闸会被 `not_browser` 永久封 IP —— 2026-10 线上实测 Googlebot
+ * 请求 /prompts?category=14&page=1 已被 403。这里显式豁免 UA 闸,
+ * 改用下面的独立高额度频率闸(仍会限流,但不会一上来就永久封)。
+ */
+const SEARCH_BOT_RE =
+  /Googlebot|Google-InspectionTool|AdsBot-Google|bingbot|BingPreview|Baiduspider|DuckDuckBot|YandexBot|Sogou web spider|360Spider|Applebot|Slurp|PetalBot/i
+
+/** 搜索引擎爬虫的每分钟上限:比真人宽松一档,但仍限制异常高频抓取(超限也只走累进封禁,不永久封) */
+const SEARCH_BOT_RATE_PER_MIN = Number(process.env.BOT_GUARD_SEARCH_BOT_RATE_PER_MIN) || 300
 
 /** IPv6 按 /64 归并(同一台机器的临时地址会变),IPv4 原样 */
 export function normalizeIp(ip: string): string {
@@ -305,7 +319,10 @@ export function guardRequest(request: Request, opts: GuardOptions): NextResponse
   }
 
   // 闸二:UA 不像真实浏览器(空 UA / 脚本 UA / 自动化工具)→ 永久封
-  if (!looksLikeBrowser(ua)) {
+  // 搜索引擎爬虫豁免:它们同样不满足浏览器 UA 形态,但页面需要被收录
+  // (2026-10 线上实测 Googlebot 已被误封),这类只走频率闸、不碰 UA 闸。
+  const isSearchBot = SEARCH_BOT_RE.test(ua)
+  if (!isSearchBot && !looksLikeBrowser(ua)) {
     ban(ip, 'not_browser', meta, true)
     return blockResponse(bans.get(ip)!.until, ip)
   }
@@ -324,7 +341,9 @@ export function guardRequest(request: Request, opts: GuardOptions): NextResponse
     request.headers.get('rsc') === '1' ||
     request.url.includes('_rsc=')
 
-  if (tally(ip, isPrefetch, opts.ratePerMin || RATE_PER_MIN, now, meta)) {
+  // 搜索引擎爬虫用单独额度(默认 300 次/分钟),与真人阈值互不占用
+  const rateLimit = isSearchBot ? SEARCH_BOT_RATE_PER_MIN : (opts.ratePerMin || RATE_PER_MIN)
+  if (tally(ip, isPrefetch, rateLimit, now, meta)) {
     return blockResponse(bans.get(ip)!.until, ip)
   }
 
