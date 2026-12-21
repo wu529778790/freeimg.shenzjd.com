@@ -12,7 +12,7 @@
 | 🆓 完全免费 | 每天 100 张免费生成额度，2K 高清分辨率 |
 | 🎨 风格预设 | 12 种预设风格（公众号封面、小红书封面、知识卡片、海报、手绘、赛博朋克等），按平台分组，一键套用 |
 | 📐 多尺寸支持 | 1:1 / 4:3 / 3:4 / 3:2 / 2:3 / 16:9 / 9:16 七种比例，适配公众号、小红书等平台 |
-| 📚 提示词库 | 内置 18000+ 精选 AI 提示词，按用途 / 风格 / 主体分类，支持关键词搜索 |
+| 📚 提示词库 | 内置 18000+ 精选 AI 提示词，按用途 / 风格 / 主体分类，支持关键词搜索；每条有独立详情页 `/prompts/<slug>`，可复制提示词或一键送去生成 |
 | 🗑️ 历史记录 | 自动保存生成记录，支持单条删除、一键重新下载 |
 | ☁️ 图床上传 | 一键把生成图上传到你的 GitHub 图床（与 img.shenzjd.com 共用图床仓库，自动跟随图床站配置的分支与目录），外链自动复制，换设备不丢图 |
 | 🔒 隐私安全 | API Key 仅保存在本地浏览器，不会上传到任何第三方服务器 |
@@ -113,7 +113,8 @@ npm start
 覆盖范围：
 
 - 全部 `/api/*` —— route handler 内调用守卫，读运行时 env，`BOT_GUARD_KEY` / `BOT_GUARD=off` 随时可调
-- `/prompts` 页面 —— `src/middleware.ts` 拦截。该页是 `force-dynamic`，每翻一页都要查 Turso + SSR 渲染，爬虫循环翻页等于持续打库
+- `/prompts` 与 `/prompts/<slug>` 页面 —— `src/middleware.ts` 拦截（matcher 写 `/prompts` 与 `/prompts/:path*`）。两者都是 `force-dynamic`，每翻一页 / 每打开一条详情都要查 Turso + SSR 渲染，爬虫循环抓取等于持续打库；详情页 URL 已全部写进 `sitemap.xml`，Googlebot 等搜索引擎爬虫走 300 次/分钟的独立额度，不会被 UA 闸挡
+- `/sitemap.xml` 由 `app/sitemap.ts` 生成（`force-dynamic`，构建机没有 Turso 凭据，只能在请求时查库）：主页面 `/`、`/prompts`、`/hunyuan` + 全部去重后的 `/prompts/<slug>`（约 1.7 万条，缓存 24 小时）。`/prompts?category=N&page=N` 这类查询变体一律 `noindex, follow` 且 canonical 指向 `/prompts`，不进 sitemap
 - 静态页 `/`、`/hunyuan` 不拦（构建期已预渲染成静态 HTML，不吃服务端算力）
 
 ⚠ 两个落地约束：
