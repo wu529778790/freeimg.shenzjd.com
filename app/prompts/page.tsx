@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import PromptCards from '@/src/components/PromptCards'
 import { getCategories, getPrompts } from '@/lib/prompts'
@@ -7,6 +8,23 @@ import './prompts.css'
 export const dynamic = 'force-dynamic'
 
 const PAGE_SIZE = 24
+
+// 筛选/分页/搜索参数:带任意一个即视为「查询变体」,不作为独立页面被索引
+const VARIANT_PARAMS = ['category', 'page', 'dimension', 'search'] as const
+
+// 带查询参数的变体统一 canonical 到无参数主列表页,并 noindex
+// (GSC 把 /prompts?category=N&page=N 这类组合判为重复网页;主列表 /prompts 保持可索引)
+export function generateMetadata({ searchParams }: PageProps): Metadata {
+  const hasVariantParam = VARIANT_PARAMS.some((key) => {
+    const value = searchParams[key]
+    return typeof value === 'string' ? value !== '' : Array.isArray(value) && value.length > 0
+  })
+  if (!hasVariantParam) return {}
+  return {
+    alternates: { canonical: '/prompts' },
+    robots: { index: false, follow: true },
+  }
+}
 
 // 分类维度分组(作为左侧标题)
 const DIMENSIONS = [
