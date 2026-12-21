@@ -100,9 +100,9 @@ npm start
 
 判定（命中即封，返回 403 + `Retry-After`，不透露判定细节）：
 
-- UA 不像真实浏览器（curl / wget / python / axios / go-http-client / node-fetch / headless 等）→ **永久封**
+- UA 不像真实浏览器（curl / wget / python / axios / go-http-client / node-fetch / headless 等）→ **永久封**。搜索引擎爬虫（Googlebot / bingbot / Baiduspider / DuckDuckBot / YandexBot / Applebot 等）**豁免这条**：它们同样不像真实浏览器，但页面需要被收录，改走下面的频率闸（不永久封，超限只走累进封）
 - 请求 `pageSize > 50` → **永久封**。页面自身只用 24 条，会这么调的只有外部程序；这条专门堵「低频抓取」——线上有来源每 10 分钟拉一次 `page=1&pageSize=100`，频率永远撞不到每分钟阈值
-- 同 IP 每分钟请求数超过阈值（API 40、页面 90）→ 累进封
+- 同 IP 每分钟请求数超过阈值（API 40、页面 90；搜索引擎爬虫单独 300）→ 累进封
 
 封禁表在进程内存，重启清空。时长分两类：明确机器特征（脚本 UA、大分页）直接**永久**；频率超限可能是真人误判，给自愈机会，累进 `1h → 24h → 7d → 30d`。真浏览器 UA（含微信内置浏览器 / 小程序 WebView）不受 UA 闸影响。
 
@@ -119,7 +119,7 @@ npm start
 ⚠ 两个落地约束：
 
 1. `middleware.ts` 必须放 `src/` 下。本项目存在遗留的 `src/pages`（只有 CSS），Next 会把 pagesDir 认成 `src/pages` 并只在 `src/` 里查找 middleware，放项目根目录会被**静默忽略**（`middleware-manifest.json` 为空、构建日志不会报错）。
-2. edge runtime 的 `process.env` 是构建时内联的，所以页面守卫的阈值写死在 `src/middleware.ts`（当前 90 次/分钟），`BOT_GUARD` 开关与 `BOT_GUARD_KEY` 通行证只对 API 侧生效。页面与 API 的封禁表是两份独立进程内存（middleware 在 edge 沙箱里），但 UA 闸不依赖计数，脚本请求打哪一面都会被各自封掉。
+2. edge runtime 的 `process.env` 是构建时内联的，所以页面守卫的阈值（`logger`/90 次每分钟、`BOT_GUARD_SEARCH_BOT_RATE_PER_MIN`）都写在构建时的 `src/middleware.ts`/`lib/bot-guard.ts` 内联值里，`BOT_GUARD` 开关与 `BOT_GUARD_KEY` 通行证只对 API 侧生效。页面与 API 的封禁表是两份独立进程内存（middleware 在 edge 沙箱里），但 UA 闸不依赖计数，脚本请求打哪一面都会被各自封掉。
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -127,6 +127,7 @@ npm start
 | `BOT_GUARD_KEY` | 空 | 设置后，请求头 `x-freeimg-key` 命中即放行（自家脚本/对接用） |
 | `BOT_GUARD_ALLOW_IPS` | 空 | 精确 IP 白名单，逗号分隔 |
 | `BOT_GUARD_RATE_PER_MIN` | 40 | 每 IP 每分钟请求数阈值（API 侧；页面侧固定 90） |
+| `BOT_GUARD_SEARCH_BOT_RATE_PER_MIN` | 300 | 搜索引擎爬虫单独的每分钟上限（豁免 UA 闸，超限走累进封） |
 | `BOT_GUARD_RSC_PER_MIN` | 300 | 预取/软导航的 RSC 请求每分钟上限 |
 | `BOT_GUARD_BULK_PAGE_SIZE` | 50 | 大分页判定线，超过即永久封（同时也是 `pageSize` 硬上限） |
 | `AI_MAX_CONCURRENT` | 4 | 生图接口在途并发上限（单请求峰值内存约 20MB） |
