@@ -159,6 +159,11 @@
   aspect-ratio: 4 / 3;
   overflow: hidden;
   background: var(--bg);
+  display: block; /* 图片区有详情页链接时是 <a>,inline 会丢宽高 */
+}
+
+a.prompt-card-title:hover {
+  color: var(--primary);
 }
 
 .prompt-card-img img {
