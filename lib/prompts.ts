@@ -193,3 +193,45 @@ const getCategoriesCached = unstable_cache(
   ['prompts-categories'],
   { revalidate: 3600, tags: ['prompts'] }
 )
+
+/** slug 只允许小写字母/数字/连字符,长度与库内实测(1~108)对齐上限 */
+const SLUG_RE = /^[a-z0-9-]{1,120}$/
+
+/** 按 slug 取单条提示词(详情页用);格式非法或不存在返回 null。
+ *  库内 slug 有重复(17236 个唯一值对应 17573 行),取 id 最大的一条保证稳定 */
+export async function getPromptBySlug(slug: string): Promise<PromptItem | null> {
+  if (!SLUG_RE.test(slug)) return null
+  return getPromptBySlugCached(slug)
+}
+
+const getPromptBySlugCached = unstable_cache(
+  async (slug: string): Promise<PromptItem | null> => {
+    const db = getDb()
+    const res = await db.execute(
+      `SELECT ${BASE_COLUMNS} FROM prompts WHERE slug = ? ORDER BY id DESC LIMIT 1`,
+      [slug]
+    )
+    return res.rows[0] ? rowToPrompt(res.rows[0] as unknown as PromptRow) : null
+  },
+  ['prompt-detail'],
+  { revalidate: 3600, tags: ['prompts'] }
+)
+
+/** 全部详情页 slug(sitemap 用),去重;整表只有 1.7 万条,缓存 24 小时 */
+export async function getAllPromptSlugs(): Promise<string[]> {
+  return getAllPromptSlugsCached()
+}
+
+const getAllPromptSlugsCached = unstable_cache(
+  async (): Promise<string[]> => {
+    const db = getDb()
+    const res = await db.execute(
+      `SELECT DISTINCT slug FROM prompts WHERE slug IS NOT NULL AND slug != ''`
+    )
+    return res.rows
+      .map((r) => String(r.slug))
+      .filter((s) => SLUG_RE.test(s))
+  },
+  ['prompts-slugs'],
+  { revalidate: 86400, tags: ['prompts'] }
+)
