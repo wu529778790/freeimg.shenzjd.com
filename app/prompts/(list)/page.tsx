@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import PromptCards from '@/src/components/PromptCards'
 import { getCategories, getPrompts } from '@/lib/prompts'
-import './prompts.css'
+import '../prompts.css'
 
 // 动态渲染:筛选/搜索/分页依赖 URL 参数,实时查 Turso
 export const dynamic = 'force-dynamic'
