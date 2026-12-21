@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import type { PromptItem } from '../types'
 
@@ -43,15 +44,29 @@ export default function PromptCards({ prompts }: PromptCardsProps) {
 
   return (
     <div className="prompts-grid">
-      {prompts.map((p) => (
+      {prompts.map((p) => {
+        const href = p.slug ? `/prompts/${encodeURIComponent(p.slug)}` : null
+        return (
         <div className="prompt-card" key={p.id}>
-          {p.media && (
-            <div className="prompt-card-img">
-              <img src={p.mediaThumbnail || p.media} alt={p.title} loading="lazy" />
-            </div>
-          )}
+          {p.media &&
+            (href ? (
+              <Link className="prompt-card-img" href={href} prefetch={false} aria-label={p.title}>
+                <img src={p.mediaThumbnail || p.media} alt={p.title} loading="lazy" />
+              </Link>
+            ) : (
+              <div className="prompt-card-img">
+                <img src={p.mediaThumbnail || p.media} alt={p.title} loading="lazy" />
+              </div>
+            ))}
           <div className="prompt-card-body">
-            <div className="prompt-card-title">{p.title}</div>
+            {href ? (
+              // prefetch={false}:详情页是 force-dynamic,预取会让每张卡片触发一次完整 SSR + Turso 查询
+              <Link className="prompt-card-title" href={href} prefetch={false}>
+                {p.title}
+              </Link>
+            ) : (
+              <div className="prompt-card-title">{p.title}</div>
+            )}
             {p.description && <div className="prompt-card-desc">{p.description}</div>}
             <div className="prompt-card-meta">
               {p.category && <span className="prompt-tag">{p.category.name}</span>}
@@ -82,7 +97,8 @@ export default function PromptCards({ prompts }: PromptCardsProps) {
             </div>
           </div>
         </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
