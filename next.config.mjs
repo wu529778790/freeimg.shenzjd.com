@@ -6,8 +6,11 @@ const nextConfig = {
   // 18190 条 = 364 页;这台是小内存服务器(上面还跑着十几个容器),收到 8MB,
   // 重复请求的命中率靠边缘/CDN 头去挡,不靠吃服务器内存。
   cacheMaxMemorySize: 8 * 1024 * 1024,
-  // 三个页面内容公开且几乎不变,让 EdgeOne 等 CDN 缓存 HTML:
+  // 页面内容公开且几乎不变,让 EdgeOne 等 CDN 缓存 HTML:
   // s-maxage 内 CDN 直接命中;过期后 stale-while-revalidate 先返回旧页再回源刷新
+  // /prompts/:slug 是 1.7 万条详情页,单个页面叠加 SSR 成本高,同样交给 CDN；
+  // 注意该规则也会命中不存在的 slug 的 404 响应(缓存 10 分钟),slug 由库内固定数据生成,
+  // 不存在基本不会变成存在,可接受。
   async headers() {
     const htmlCache = [
       {
@@ -18,7 +21,8 @@ const nextConfig = {
     return [
       { source: '/', headers: htmlCache },
       { source: '/hunyuan', headers: htmlCache },
-      { source: '/prompts', headers: htmlCache }
+      { source: '/prompts', headers: htmlCache },
+      { source: '/prompts/:slug', headers: htmlCache }
     ]
   },
   // 关闭遥测
