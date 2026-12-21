@@ -5,6 +5,8 @@ import PageTabs from '@/src/components/PageTabs'
 import './globals.css'
 
 export const metadata: Metadata = {
+  // canonical 等相对地址以它为基准解析成绝对 URL(缺它时 Next 会告警且 canonical 可能不输出)
+  metadataBase: new URL('https://freeimg.shenzjd.com'),
   title: 'FreeImg - 免费 2K 图片生成器',
   description:
     '基于 Gitee AI 的免费 2K 图片生成工具，每天可免费生成 100 张，支持多种尺寸，附 18000+ AI 提示词库。',
