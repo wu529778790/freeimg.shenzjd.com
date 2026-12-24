@@ -43,9 +43,9 @@ export default function PromptDetailActions({ translatedContent, content }: Prom
       <button
         className="btn btn-primary prompt-btn"
         onClick={() => handleUse('/')}
-        title="去 Z-Image-Turbo 生成器使用该提示词（Gitee AI，需自带 Key）"
+        title="去 FLUX.2-klein-4B 生成器使用该提示词（Gitee AI，需自带 Key）"
       >
-        🎨 Z-Image 生成
+        🎨 FLUX 生成
       </button>
       <button
         className="btn btn-success prompt-btn"

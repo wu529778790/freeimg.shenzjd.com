@@ -35,7 +35,7 @@ export default function History({ items, onClear, onRemove, onHistoryUpdate }: H
   const handleDownload = (item: HistoryItem) => {
     const a = document.createElement('a')
     a.href = item.dataUrl
-    a.download = `z-image-${item.id}.${item.ext}`
+    a.download = `freeimg-${item.id}.${item.ext}`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)

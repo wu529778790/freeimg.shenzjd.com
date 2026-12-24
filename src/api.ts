@@ -10,6 +10,11 @@ interface GenerateResponse {
 
 /**
  * 调用 Gitee AI 生成图片
+ *
+ * 2026-12-25 起模型固定 FLUX.2-klein-4B：
+ * - 只认 width/height（不支持 size），宽高范围 1024~2048；不传 num_inference_steps
+ * - 请求头只用 Authorization + Content-Type + X-Failover-Enabled（不要带 X-Trial-Enabled）
+ * - 画面内中文标题会乱码，negative_prompt 禁文字，只出无文字底图
  * @param apiKey API Key
  * @param params 生成参数
  * @returns 返回 dataUrl 和文件扩展名
@@ -18,7 +23,7 @@ export async function generateImage(
   apiKey: string,
   params: GenerateParams
 ): Promise<{ dataUrl: string; ext: string }> {
-  const { prompt, size, steps, negativePrompt } = params
+  const { prompt, size, negativePrompt } = params
 
   const response = await fetch(API_URL, {
     method: 'POST',
@@ -32,7 +37,6 @@ export async function generateImage(
       prompt,
       width: size.width,
       height: size.height,
-      num_inference_steps: steps,
       negative_prompt: negativePrompt
     })
   })

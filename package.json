@@ -2,10 +2,10 @@
   "name": "z-image-turbo-generator",
   "private": true,
   "version": "1.0.0",
-  "description": "基于 Gitee AI 的免费 2K 图片生成器，内置 18000+ AI 提示词库与 12 种预设风格",
+  "description": "FreeImg - 基于 Gitee AI FLUX.2-klein-4B 的免费 AI 图片生成器",
   "keywords": [
+    "FLUX.2-klein-4B",
     "gitee-ai",
-    "z-image-turbo",
     "ai-image-generator",
     "text-to-image",
     "free-image-generator",

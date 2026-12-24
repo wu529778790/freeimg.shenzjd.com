@@ -20,7 +20,8 @@ export default function Hero() {
         </h1>
 
         <p className="hero-subtitle fade-in-up">
-          白嫖 Gitee AI 的 Z-Image-Turbo 模型，每天可免费生成 100 张 2K 图片，无任何限制。
+          白嫖 Gitee AI 的 FLUX.2-klein-4B 模型，每天约 100 张免费体验额度，默认 1536×1024，
+          只生成无文字底图，方便后期叠加标题。
           只需一个 API Key，即刻开启你的 AI 创作之旅。
         </p>
 

@@ -13,10 +13,10 @@ export interface SkillSectionProps {
   moreText?: React.ReactNode
 }
 
-/** 首页 z-image 文生图 skill 的默认宣传配置 */
+/** 首页文生图 skill 的默认宣传配置 */
 const FREEIMG_FEATURES = [
   { icon: '💬', title: '对话直接出图', desc: '在 Claude Code、Cursor 等 AI 编程工具里说一句"帮我画个封面"，AI 调用 Skill 直接把图片存到本地。' },
-  { icon: '🔑', title: '共用同一个令牌', desc: '和网页版一样使用 Gitee AI 免费令牌，每天约 100 张 2K 额度，无需任何付费 API Key。' },
+  { icon: '🔑', title: '共用同一个令牌', desc: '和网页版一样使用 Gitee AI 免费体验令牌，每天约 100 张额度，无需任何付费 API Key。' },
   { icon: '📦', title: '一条命令安装', desc: '基于 skills.sh 标准，一行命令装进你的 AI 工具，令牌写入本地配置，不进仓库不上传。' }
 ]
 

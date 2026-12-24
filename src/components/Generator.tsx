@@ -53,7 +53,6 @@ export default function Generator({ onHistoryAdd, onHistoryUpdate }: GeneratorPr
   const [selectedStyle, setSelectedStyle] = useState<StylePreset | null>(null)
   // 风格预设默认折叠，需要时点击展开
   const [styleOpen, setStyleOpen] = useState(false)
-  const [steps, setSteps] = useState(9)
   const [status, setStatus] = useState<StatusType>('idle')
   const [statusMsg, setStatusMsg] = useState('')
   const [result, setResult] = useState<{ dataUrl: string; ext: string } | null>(null)
@@ -79,8 +78,10 @@ export default function Generator({ onHistoryAdd, onHistoryUpdate }: GeneratorPr
 
     // 内容"前后夹心"：扩散模型对 prompt 开头 token 权重最高，结尾重申可收尾强化
     // "避文字"通过 negative_prompt 通道传达（这是扩散模型真正有效的负面指令）
+    // FLUX.2-klein-4B 画面内中文标题会乱码，所以中英文都明确禁文字，只出无文字底图
     const NEGATIVE_PROMPT =
-      'text, letters, words, chinese characters, chinese text, hanzi, characters, writing, written, typography, calligraphy, font, typeface, watermark, signature, caption, title, subtitle, headline, banner, label, sticker, stamp, logo, sign, OCR, garbled text, misspelled, blurry, ugly, bad quality, low resolution, distorted'
+      '文字,中文,汉字,字母,数字,标题,字幕,标语,排版,印章,水印,签名,logo,乱码,错字,代码,伪代码,终端,命令行,模糊,低质量,畸变,'
+      + 'text, letters, words, chinese characters, chinese text, hanzi, characters, writing, written, typography, calligraphy, font, typeface, watermark, signature, caption, title, subtitle, headline, banner, label, sticker, stamp, logo, sign, OCR, garbled text, misspelled, blurry, ugly, bad quality, low resolution, distorted'
     const finalPrompt = selectedStyle
       ? `${prompt.trim()}\n\n${selectedStyle.stylePrompt}\n\n画面主体必须严格为以下内容：${prompt.trim()}`
       : prompt.trim()
@@ -92,14 +93,13 @@ export default function Generator({ onHistoryAdd, onHistoryUpdate }: GeneratorPr
     setUploadUrl('')
     setUploadError('')
     setStatus('loading')
-    setStatusMsg('正在生成图片，2K 大图可能需要 10~60 秒，请耐心等待…')
+    setStatusMsg('正在生成图片，FLUX.2-klein-4B 通常约 10~20 秒，请耐心等待…')
 
     try {
       const res = await generateImage(apiKey.trim(), {
         prompt: finalPrompt,
         negativePrompt: NEGATIVE_PROMPT,
-        size,
-        steps
+        size
       })
       setResult(res)
       setStatus('success')
@@ -138,7 +138,7 @@ export default function Generator({ onHistoryAdd, onHistoryUpdate }: GeneratorPr
     if (!result) return
     const a = document.createElement('a')
     a.href = result.dataUrl
-    a.download = `z-image-${Date.now()}.${result.ext}`
+    a.download = `freeimg-${Date.now()}.${result.ext}`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
@@ -310,23 +310,10 @@ export default function Generator({ onHistoryAdd, onHistoryUpdate }: GeneratorPr
                 </div>
               ))
             })()}
-            <div className="hint">公众号封面建议生成后裁剪为 2.35:1（900×383）使用。</div>
-          </div>
-
-          {/* 步数调节 */}
-          <div className="form-group">
-            <label>
-              生成步数：<span className="steps-value">{steps}</span>
-            </label>
-            <input
-              type="range"
-              min="1"
-              max="20"
-              value={steps}
-              onChange={(e) => setSteps(Number(e.target.value))}
-              className="range-input"
-            />
-            <div className="hint">步数越高细节越丰富，但生成时间越长。推荐 9。</div>
+            <div className="hint">
+              当前模型 FLUX.2-klein-4B 只生成无文字底图；需要标题等文字请在生成后用工具叠加。
+              公众号封面建议生成后裁剪为 2.35:1（900×383）使用。
+            </div>
           </div>
 
           {/* 生成按钮(加载中作为唯一进度指示,不再重复显示状态框) */}
@@ -338,7 +325,7 @@ export default function Generator({ onHistoryAdd, onHistoryUpdate }: GeneratorPr
             {loading ? (
               <>
                 <span className="spinner"></span>
-                正在生成…（2K 大图约 10~60 秒）
+                正在生成…（约 10~20 秒）
               </>
             ) : (
               <>✨ 生成图片</>

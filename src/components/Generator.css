@@ -240,18 +240,6 @@
   opacity: 0.8;
 }
 
-/* 步数调节 */
-.steps-value {
-  color: var(--primary);
-  font-weight: 700;
-}
-
-.range-input {
-  width: 100%;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
-
 /* 生成按钮 */
 .generate-btn {
   width: 100%;

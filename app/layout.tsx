@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   keywords: ['AI 图片生成', '免费图片生成', 'Gitee AI', '2K 图片', '提示词库'],
   openGraph: {
     title: 'FreeImg - 免费 2K 图片生成器',
-    description: '白嫖 Gitee AI 的 Z-Image-Turbo 模型，每天 100 张 2K 免费图片。'
+    description: '白嫖 Gitee AI 的 FLUX.2-klein-4B 模型，每天约 100 张免费体验图片。'
   }
 }
 
