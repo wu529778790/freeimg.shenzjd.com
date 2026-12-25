@@ -81,13 +81,6 @@ export default function PromptCards({ prompts }: PromptCardsProps) {
                 🎨 FLUX 生成
               </button>
               <button
-                className="btn btn-ghost prompt-btn"
-                onClick={() => handleUse(p, '/hunyuan')}
-                title="去混元 3.0 生图使用该提示词（免费额度，无需 Key）"
-              >
-                ✨ 混元生成
-              </button>
-              <button
                 className="btn btn-ghost prompt-btn prompt-btn-copy"
                 onClick={() => handleCopy(p)}
                 title="复制提示词"

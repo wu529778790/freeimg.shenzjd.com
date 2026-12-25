@@ -10,7 +10,7 @@ import { guardRequest } from '../lib/bot-guard'
  *
  * 为什么页面要单独拦:
  * /prompts 与 /prompts/<slug> 都是 force-dynamic(每次请求都要查 Turso + SSR 渲染),
- * 爬虫只要循环翻页就能让服务端不停地查库与渲染 —— 不像 / 和 /hunyuan 是静态预渲染。
+ * 爬虫只要循环翻页就能让服务端不停地查库与渲染 —— 不像 / 是静态预渲染。
  * 2026-10-26 的日志里那批爬虫就是冲着提示词库来的(API 侧 pageSize=100 全量翻页
  * 37812 次),所以页面与 API 两头都要拦。
  * 2026-10-29 上线 /prompts/<slug> 详情页(约 1.7 万条,均进 sitemap),slug 可枚举,
@@ -37,6 +37,6 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // 只拦动态渲染的提示词库页面(列表页 + /prompts/<slug> 详情页);静态页(/, /hunyuan)与构建产物不经过中间件
+  // 只拦动态渲染的提示词库页面(列表页 + /prompts/<slug> 详情页);静态页(/)与构建产物不经过中间件
   matcher: ['/prompts', '/prompts/:path*']
 }

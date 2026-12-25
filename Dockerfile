@@ -40,8 +40,5 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD wget -qO- http://localhost:3000/ >/dev/null 2>&1 || exit 1
 
-# 运行时需注入 TURSO_URL / TURSO_AUTH_TOKEN 以及 CloudBase AI 凭据
-# (TCB_ENV_ID / TCB_SECRET_ID / TCB_SECRET_KEY;
-#  可选: TCB_USER_DAILY_IMAGE_LIMIT 默认 10,TCB_GLOBAL_DAILY_IMAGE_LIMIT 默认 500,
-#  TCB_ADMIN_OPENIDS 管理员 openid 列表不限量,TCB_FOOTNOTE 图片水印文字)
+# 运行时需注入 TURSO_URL / TURSO_AUTH_TOKEN
 CMD ["node", "server.js"]

@@ -5,7 +5,7 @@ import { WxAuth } from 'wx-auth-sdk'
 /**
  * wx-auth 登录态共享单例(仅客户端):
  * WxAuth.init 只在 Navbar 里调一次(全站唯一),登录成功后通过监听器广播用户态,
- * 页面组件(如混元工作台)订阅获取登录状态;弹登录窗统一走 ensureWxLogin()。
+ * 页面组件(如图床上传)订阅获取登录状态;弹登录窗统一走 ensureWxLogin()。
  */
 
 export interface WxUserState {

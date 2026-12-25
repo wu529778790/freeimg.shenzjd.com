@@ -33,7 +33,7 @@ export interface HistoryItem {
   prompt: string
   sizeLabel: string
   createdAt: number
-  // 生成渠道标识（'gitee' | 'hunyuan'），旧记录无此字段
+  // 生成渠道标识（'gitee'，兼容旧记录中的其他值），旧记录无此字段
   provider?: string
   // 图床外链（上传成功后写回；target 用于换 CDN 前缀）
   cdnUrl?: string

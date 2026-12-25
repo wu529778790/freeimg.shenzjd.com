@@ -80,19 +80,6 @@ npm start
 - [TypeScript](https://www.typescriptlang.org/) - 类型系统
 - [Turso](https://turso.tech/) - 提示词库数据库（@libsql/client）
 - [Gitee AI](https://ai.gitee.com/) - 图片生成 API（FLUX.2-klein-4B）
-- [腾讯云开发 CloudBase](https://docs.cloudbase.net/ai/) - 混元生图 / 提示词助手（@cloudbase/node-sdk）
-
-## 🤖 混元生图（/hunyuan）
-
-独立页面 `/hunyuan`，基于腾讯混元 3.0 模型，采用**自带密钥（BYOK）** 模式：
-
-- 文生图（4 档固定尺寸）、图生图（垫图 ≤10MB，支持 Ctrl+V 粘贴）、AI 提示词润色/翻译（hy3 流式输出）
-- 无需微信登录；生成前先配置自己的腾讯云密钥（SecretId / SecretKey），一键列出并选择你的云开发环境，额度来自你自己环境的「小程序成长计划」资源包（10 亿 Token + 10 万张图）
-- 密钥仅保存在浏览器 localStorage，随每次请求经 HTTPS 发给本站服务器代调用，服务端不落库、不打日志
-- 超过 4000 字的提示词生成时自动用混元精简到 4000 字内（只去重复、保留内容）
-- 图片默认不带"AI生成"水印（`TCB_FOOTNOTE` 可定制右下角水印文字，默认空格=无水印）
-- 接口：`POST /api/ai/t2i`、`POST /api/ai/i2i`、`POST /api/ai/polish`（流式）、`POST /api/ai/envs`（列环境）；生图/助手均需携带 `cred: { envId, secretId, secretKey }`
-- 辅助脚本：`node --env-file=.env.local scripts/tcb-test-byok.mjs --list` 列环境、`--env <envId>` 实测指定环境的可用生图模型
 
 ## 🛡 访问守卫（bot-guard）
 
@@ -114,8 +101,8 @@ npm start
 
 - 全部 `/api/*` —— route handler 内调用守卫，读运行时 env，`BOT_GUARD_KEY` / `BOT_GUARD=off` 随时可调
 - `/prompts` 与 `/prompts/<slug>` 页面 —— `src/middleware.ts` 拦截（matcher 写 `/prompts` 与 `/prompts/:path*`）。两者都是 `force-dynamic`，每翻一页 / 每打开一条详情都要查 Turso + SSR 渲染，爬虫循环抓取等于持续打库；详情页 URL 已全部写进 `sitemap.xml`，Googlebot 等搜索引擎爬虫走 300 次/分钟的独立额度，不会被 UA 闸挡
-- `/sitemap.xml` 由 `app/sitemap.ts` 生成（`force-dynamic`，构建机没有 Turso 凭据，只能在请求时查库）：主页面 `/`、`/prompts`、`/hunyuan` + 全部去重后的 `/prompts/<slug>`（约 1.7 万条，缓存 24 小时）。`/prompts?category=N&page=N` 这类查询变体一律 `noindex, follow` 且 canonical 指向 `/prompts`，不进 sitemap
-- 静态页 `/`、`/hunyuan` 不拦（构建期已预渲染成静态 HTML，不吃服务端算力）
+- `/sitemap.xml` 由 `app/sitemap.ts` 生成（`force-dynamic`，构建机没有 Turso 凭据，只能在请求时查库）：主页面 `/`、`/prompts` + 全部去重后的 `/prompts/<slug>`（约 1.7 万条，缓存 24 小时）。`/prompts?category=N&page=N` 这类查询变体一律 `noindex, follow` 且 canonical 指向 `/prompts`，不进 sitemap
+- 静态页 `/` 不拦（构建期已预渲染成静态 HTML，不吃服务端算力）
 
 ⚠ 两个落地约束：
 
@@ -131,8 +118,6 @@ npm start
 | `BOT_GUARD_SEARCH_BOT_RATE_PER_MIN` | 300 | 搜索引擎爬虫单独的每分钟上限（豁免 UA 闸，超限走累进封） |
 | `BOT_GUARD_RSC_PER_MIN` | 300 | 预取/软导航的 RSC 请求每分钟上限 |
 | `BOT_GUARD_BULK_PAGE_SIZE` | 50 | 大分页判定线，超过即永久封（同时也是 `pageSize` 硬上限） |
-| `AI_MAX_CONCURRENT` | 4 | 生图接口在途并发上限（单请求峰值内存约 20MB） |
-| `AI_QUEUE_TIMEOUT_MS` | 15000 | 生图排队超时，超时回 429 |
 
 客户端 IP 取值链：`eo-connecting-ip`（EdgeOne 注入）→ `x-forwarded-for` 第一段 → `x-real-ip`。
 

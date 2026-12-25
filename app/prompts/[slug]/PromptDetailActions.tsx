@@ -48,13 +48,6 @@ export default function PromptDetailActions({ translatedContent, content }: Prom
         🎨 FLUX 生成
       </button>
       <button
-        className="btn btn-success prompt-btn"
-        onClick={() => handleUse('/hunyuan')}
-        title="去混元生成器使用该提示词"
-      >
-        ✨ 混元生成
-      </button>
-      <button
         className="btn btn-ghost prompt-btn prompt-detail-copy"
         onClick={handleCopy}
         title="复制提示词"
