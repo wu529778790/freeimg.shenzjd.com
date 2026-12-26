@@ -12,8 +12,9 @@ import { clientIp } from './api-log'
  * 判定口径(用户拍板:不是真人直接封,不做累计阈值放行):
  *  0. IP 落在整段拉黑名单(BLOCK_CIDRS)→ 立即封
  *  1. UA 不像真实浏览器(python/curl/axios/go/node-fetch/headless...) → 立即封
- *     (搜索引擎爬虫 Googlebot/bingbot/Baiduspider 等除外:它们不是真人、也不满足
- *      浏览器 UA 形态,但页面必须能被收录,走单独的高额度频率闸,不碰 UA 闸)
+ *     (搜索引擎爬虫 Googlebot/bingbot/Baiduspider 与已知 AI 爬虫 GPTBot/ClaudeBot 等
+ *      除外:它们不是真人、也不满足浏览器 UA 形态,但页面必须能被收录、被 AI 搜索引用,
+ *      走单独的高额度频率闸,不碰 UA 闸)
  *  2. 同 IP 60 秒内请求数超阈值(默认 40) → 立即封
  *  3. 同 IP 60 秒内大分页(pageSize>50)请求超阈值(默认 8) → 立即封
  *
@@ -134,7 +135,22 @@ const AUTOMATION_RE = /HeadlessChrome|PhantomJS|Puppeteer|Playwright|Selenium|we
 const SEARCH_BOT_RE =
   /Googlebot|Google-InspectionTool|AdsBot-Google|bingbot|BingPreview|Baiduspider|DuckDuckBot|YandexBot|Sogou web spider|360Spider|Applebot|Slurp|PetalBot/i
 
-/** 搜索引擎爬虫的每分钟上限:比真人宽松一档,但仍限制异常高频抓取(超限也只走累进封禁,不永久封) */
+/**
+ * AI 助手 / AI 搜索类爬虫,与搜索引擎爬虫同等对待:豁免 UA 闸,走独立频率闸。
+ *
+ * 2026-12-26 日志复盘(12-19~12-26):GPTBot(74.7.243.218,OpenAI 公布网段)按 sitemap
+ * 把 1.7 万条详情页扫了一遍,17,225 次全是 403;而 Meta(meta-externalagent)、
+ * GoogleOther 用「浏览器 UA + (compatible; XxxBot)」形态本来就能过 UA 闸,整库照抓 ——
+ * 等于只拦住了守规矩、自报家门的那批。提示词库本就是公开内容,被 AI 搜索引用与被搜索
+ * 引擎收录是同一类收益,所以同样只限频、不封。robots.txt 对它们仍是 Allow。
+ * 只列得出处明确的大厂;新的无名 bot 仍按闸二处理。
+ * 带 -User 后缀的是用户在助手对话里点链接触发的单次抓取(ChatGPT-User / Claude-User /
+ * Perplexity-User),不是训练爬虫,同样放行。
+ */
+const AI_BOT_RE =
+  /GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-User|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|meta-externalagent|meta-webindexer|Bytespider|Amazonbot|Applebot-Extended|CCBot/i
+
+/** 已知爬虫(搜索引擎 + AI)的每分钟上限:比真人宽松一档,但仍限制异常高频抓取(超限也只走累进封禁,不永久封) */
 const SEARCH_BOT_RATE_PER_MIN = Number(process.env.BOT_GUARD_SEARCH_BOT_RATE_PER_MIN) || 300
 
 /** IPv6 按 /64 归并(同一台机器的临时地址会变),IPv4 原样 */
@@ -319,10 +335,10 @@ export function guardRequest(request: Request, opts: GuardOptions): NextResponse
   }
 
   // 闸二:UA 不像真实浏览器(空 UA / 脚本 UA / 自动化工具)→ 永久封
-  // 搜索引擎爬虫豁免:它们同样不满足浏览器 UA 形态,但页面需要被收录
-  // (2026-10 线上实测 Googlebot 已被误封),这类只走频率闸、不碰 UA 闸。
-  const isSearchBot = SEARCH_BOT_RE.test(ua)
-  if (!isSearchBot && !looksLikeBrowser(ua)) {
+  // 已知爬虫(搜索引擎 + AI)豁免:它们同样不满足浏览器 UA 形态,但页面需要被收录、被引用
+  // (2026-10 线上实测 Googlebot 被误封;2026-12 GPTBot 全库被 403),这类只走频率闸、不碰 UA 闸。
+  const isKnownBot = SEARCH_BOT_RE.test(ua) || AI_BOT_RE.test(ua)
+  if (!isKnownBot && !looksLikeBrowser(ua)) {
     ban(ip, 'not_browser', meta, true)
     return blockResponse(bans.get(ip)!.until, ip)
   }
@@ -341,8 +357,8 @@ export function guardRequest(request: Request, opts: GuardOptions): NextResponse
     request.headers.get('rsc') === '1' ||
     request.url.includes('_rsc=')
 
-  // 搜索引擎爬虫用单独额度(默认 300 次/分钟),与真人阈值互不占用
-  const rateLimit = isSearchBot ? SEARCH_BOT_RATE_PER_MIN : (opts.ratePerMin || RATE_PER_MIN)
+  // 已知爬虫(搜索引擎 + AI)用单独额度(默认 300 次/分钟),与真人阈值互不占用
+  const rateLimit = isKnownBot ? SEARCH_BOT_RATE_PER_MIN : (opts.ratePerMin || RATE_PER_MIN)
   if (tally(ip, isPrefetch, rateLimit, now, meta)) {
     return blockResponse(bans.get(ip)!.until, ip)
   }
