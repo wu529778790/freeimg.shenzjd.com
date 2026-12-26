@@ -3,6 +3,8 @@
  *
  * wx-auth（https://wx-auth.shenzjd.com）是登录态与 GitHub 凭证的唯一持有方：
  * - 登录态 = 根域共享 Cookie `wxauth-token`；本地 localhost 登录时由 SDK 写在当前域
+ * - 登录 token 不进 URL（会落进 nginx / CDN 访问日志）：check 走请求头（wx-auth-sdk ≥1.2.48），
+ *   GitHub 绑定/安装跳转靠根域 cookie 认登录态，见 rootDomainCookieReachesWxAuth
  * - GitHub 能力按「状态判定 → 按需引导 → 领 token 直传」三段交互
  *
  * 红线（与 img.shenzjd.com 保持一致）：
@@ -281,12 +283,37 @@ export function resolveGithubAction(setups: GithubSetupsResponse): GithubAction 
   return { type: 'ready', owner, repo }
 }
 
+/**
+ * 根域 cookie 能否带到 wx-auth —— 决定 GitHub 绑定/安装的跳转 URL 要不要带 token。
+ *
+ * 跳转是新窗口导航，塞不了请求头；wx-auth-sdk 把 wxauth-token 写在页面根域
+ * （freeimg.shenzjd.com → .shenzjd.com），wx-auth 的 oauth 入口（authorize / install）
+ * 在 URL 不带 token 时回退读这个 cookie。localhost / IP / fork 站的 cookie 到不了
+ * wx-auth.shenzjd.com，这时只能继续拼 ?token=（仅本地调试会走到）。
+ */
+function rootDomainCookieReachesWxAuth(): boolean {
+  if (typeof window === 'undefined') return false
+  const hostname = window.location.hostname
+  // 与 SDK 的根域判定同口径：localhost / IP 不设根域，cookie 只落当前 host
+  if (hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(hostname)) return false
+  const parts = hostname.split('.')
+  if (parts.length < 2) return false
+  return new URL(WXAUTH_BASE).hostname.endsWith(`.${parts.slice(-2).join('.')}`)
+}
+
+/** 登录 token 是长期凭证，拼在 URL 会落进 nginx / CDN 访问日志；能靠 cookie 认就不带 */
+function oauthEntry(path: string, token: string): string {
+  return rootDomainCookieReachesWxAuth()
+    ? `${WXAUTH_BASE}${path}`
+    : `${WXAUTH_BASE}${path}?token=${encodeURIComponent(token)}`
+}
+
 export function buildGithubAuthorizeUrl(token: string): string {
-  return `${WXAUTH_BASE}/api/oauth/github/authorize?token=${encodeURIComponent(token)}`
+  return oauthEntry('/api/oauth/github/authorize', token)
 }
 
 export function buildGithubInstallUrl(token: string): string {
-  return `${WXAUTH_BASE}/api/oauth/github/install?token=${encodeURIComponent(token)}`
+  return oauthEntry('/api/oauth/github/install', token)
 }
 
 /**
