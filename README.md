@@ -130,12 +130,14 @@ npm start
 - 构建 Docker 镜像，nginx 托管静态资源与 API 代理
 - 推送到 `main` 分支后可通过 CI 自动构建并部署到服务器
 
-线上链路：EdgeOne → 服务器上的 1Panel/OpenResty 反代（`/opt/1panel/www/sites/freeimg.shenzjd.com/proxy/root.conf`）→ 容器 `127.0.0.1:6711`。`next.config.mjs` 里的 CDN 缓存头要生效，反代这一层不能再往响应上叠 `Cache-Control: no-cache` —— 1Panel 反代模板默认带这一行，会让 EdgeOne 对全站零缓存（2026-12-26 实测，静态 JS 与 HTML 全部 `eo-cache-status: MISS`；当时改成只对 Next 的 RSC 载荷保留 `no-cache`，其余交给源站头）。**在 1Panel 面板里重新保存这个反向代理会把它覆盖回无条件的 no-cache**，保存后记得验证：
+线上链路：EdgeOne → 服务器上的 1Panel/OpenResty 反代（`/opt/1panel/www/sites/freeimg.shenzjd.com/proxy/root.conf`）→ 容器 `127.0.0.1:6711`。`next.config.mjs` 里的 CDN 缓存头要生效，反代这一层不能再往响应上叠 `Cache-Control: no-cache` —— 1Panel 反代模板默认带这一行，会让 EdgeOne 对全站零缓存（2026-12-26 实测，静态 JS 与 HTML 全部 `eo-cache-status: MISS`）。反代现在是纯透传，缓存策略全部由 `next.config.mjs` 的 `headers()` 决定，带 `?_rsc=` 的软导航请求由应用自己返回 `no-store`。**在 1Panel 面板里重新保存这个反向代理会把它覆盖回无条件的 no-cache**，保存后记得验证：
 
 ```bash
 # 连续两次，第二次应为 eo-cache-status: HIT，且 cache-control 里没有 no-cache
 curl -sD - -o /dev/null https://freeimg.shenzjd.com/_next/static/chunks/main-app-<hash>.js | grep -iE 'cache-control|eo-cache-status'
 ```
+
+发版注意：HTML 被边缘缓存，**每次发版之后约一分半内**（`s-maxage=60` + `stale-while-revalidate=30`），边缘各节点可能仍在返回引用了旧 chunk 的旧 HTML —— 旧 chunk 在新版本里已不存在（404），这类页面的脚本起不来，刷新即恢复。不要指望“只改服务端代码就没有这个窗口”：webpack 运行时的文件名每次构建都可能变，同样的源码只改注释也会变（chunk 映射里两个键的输出顺序不稳定，内容其实相同）。2026-12-26 缓存头还是 600/3600 时实测过：发版 10 分钟后旧首页仍被各节点返回，窗口长度等于两者之和（最长约 70 分钟），所以把 TTL 调短了。要彻底消除，需要在部署后调用 EdgeOne 的缓存刷新 API。
 
 访问地址：`https://freeimg.shenzjd.com/`
 
