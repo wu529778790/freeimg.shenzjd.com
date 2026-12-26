@@ -87,20 +87,22 @@ npm start
 
 判定（命中即封，返回 403 + `Retry-After`，不透露判定细节）：
 
-- UA 不像真实浏览器（curl / wget / python / axios / go-http-client / node-fetch / headless 等）→ **永久封**。搜索引擎爬虫（Googlebot / bingbot / Baiduspider / DuckDuckBot / YandexBot / Applebot 等）**豁免这条**：它们同样不像真实浏览器，但页面需要被收录，改走下面的频率闸（不永久封，超限只走累进封）
+- UA 不像真实浏览器（curl / wget / python / axios / go-http-client / node-fetch / headless 等）→ **永久封**。搜索引擎爬虫（Googlebot / bingbot / Baiduspider / DuckDuckBot / YandexBot / Applebot 等）与已知 AI 爬虫（GPTBot / OAI-SearchBot / ClaudeBot / PerplexityBot / Bytespider / meta-externalagent 等，名单见 `AI_BOT_RE`）**豁免这条**：它们同样不像真实浏览器，但页面需要被收录、被 AI 搜索引用，改走下面的频率闸（不永久封，超限只走累进封）
 - 请求 `pageSize > 50` → **永久封**。页面自身只用 24 条，会这么调的只有外部程序；这条专门堵「低频抓取」——线上有来源每 10 分钟拉一次 `page=1&pageSize=100`，频率永远撞不到每分钟阈值
-- 同 IP 每分钟请求数超过阈值（API 40、页面 90；搜索引擎爬虫单独 300）→ 累进封
+- 同 IP 每分钟请求数超过阈值（API 40、页面 90；搜索引擎与 AI 爬虫单独 300）→ 累进封
 
 封禁表在进程内存，重启清空。时长分两类：明确机器特征（脚本 UA、大分页）直接**永久**；频率超限可能是真人误判，给自愈机会，累进 `1h → 24h → 7d → 30d`。真浏览器 UA（含微信内置浏览器 / 小程序 WebView）不受 UA 闸影响。
 
 浏览器预取 / 软导航产生的 RSC 请求（带 `next-router-prefetch` / `rsc` 头或 `?_rsc=` 参数）单独记一笔、默认 300 次/分钟，不挤占正常请求额度。2026-10-26 首版用 40 次/分钟上线后，`/prompts` 页面几十个分类链接的预取把额度刷满，误封了 4 个真实设备，因此：页面内指向动态路由的 `<Link>` 一律 `prefetch={false}`（省掉几十次无谓 SSR），守卫侧再把这类请求单独计量。
 
 > 自己调试时注意：`/api/prompts?pageSize=100` 现在会永久封掉你的出口 IP。请用 `x-freeimg-key` 头带通行证，或把 IP 加进 `BOT_GUARD_ALLOW_IPS`。
+>
+> 用 curl / 脚本 UA 冒烟 `/prompts` 页面同样会被永久封，而且页面侧守卫读不到运行时 env，通行证与白名单都不生效（封禁表在进程内存，重启容器才清）。2026-12-25 部署后用 curl 冒烟，出口 IP 被封了 3 小时。探测线上页面请带浏览器 UA（`curl -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) …'`），或只测不经过守卫的 `/`。
 
 覆盖范围：
 
 - 全部 `/api/*` —— route handler 内调用守卫，读运行时 env，`BOT_GUARD_KEY` / `BOT_GUARD=off` 随时可调
-- `/prompts` 与 `/prompts/<slug>` 页面 —— `src/middleware.ts` 拦截（matcher 写 `/prompts` 与 `/prompts/:path*`）。两者都是 `force-dynamic`，每翻一页 / 每打开一条详情都要查 Turso + SSR 渲染，爬虫循环抓取等于持续打库；详情页 URL 已全部写进 `sitemap.xml`，Googlebot 等搜索引擎爬虫走 300 次/分钟的独立额度，不会被 UA 闸挡
+- `/prompts` 与 `/prompts/<slug>` 页面 —— `src/middleware.ts` 拦截（matcher 写 `/prompts` 与 `/prompts/:path*`）。两者都是 `force-dynamic`，每翻一页 / 每打开一条详情都要查 Turso + SSR 渲染，爬虫循环抓取等于持续打库；详情页 URL 已全部写进 `sitemap.xml`，Googlebot 等搜索引擎爬虫与 GPTBot 等 AI 爬虫走 300 次/分钟的独立额度，不会被 UA 闸挡
 - `/sitemap.xml` 由 `app/sitemap.ts` 生成（`force-dynamic`，构建机没有 Turso 凭据，只能在请求时查库）：主页面 `/`、`/prompts` + 全部去重后的 `/prompts/<slug>`（约 1.7 万条，缓存 24 小时）。`/prompts?category=N&page=N` 这类查询变体一律 `noindex, follow` 且 canonical 指向 `/prompts`，不进 sitemap
 - 静态页 `/` 不拦（构建期已预渲染成静态 HTML，不吃服务端算力）
 
@@ -115,7 +117,7 @@ npm start
 | `BOT_GUARD_KEY` | 空 | 设置后，请求头 `x-freeimg-key` 命中即放行（自家脚本/对接用） |
 | `BOT_GUARD_ALLOW_IPS` | 空 | 精确 IP 白名单，逗号分隔 |
 | `BOT_GUARD_RATE_PER_MIN` | 40 | 每 IP 每分钟请求数阈值（API 侧；页面侧固定 90） |
-| `BOT_GUARD_SEARCH_BOT_RATE_PER_MIN` | 300 | 搜索引擎爬虫单独的每分钟上限（豁免 UA 闸，超限走累进封） |
+| `BOT_GUARD_SEARCH_BOT_RATE_PER_MIN` | 300 | 搜索引擎与 AI 爬虫单独的每分钟上限（豁免 UA 闸，超限走累进封） |
 | `BOT_GUARD_RSC_PER_MIN` | 300 | 预取/软导航的 RSC 请求每分钟上限 |
 | `BOT_GUARD_BULK_PAGE_SIZE` | 50 | 大分页判定线，超过即永久封（同时也是 `pageSize` 硬上限） |
 
@@ -127,6 +129,13 @@ npm start
 
 - 构建 Docker 镜像，nginx 托管静态资源与 API 代理
 - 推送到 `main` 分支后可通过 CI 自动构建并部署到服务器
+
+线上链路：EdgeOne → 服务器上的 1Panel/OpenResty 反代（`/opt/1panel/www/sites/freeimg.shenzjd.com/proxy/root.conf`）→ 容器 `127.0.0.1:6711`。`next.config.mjs` 里的 CDN 缓存头要生效，反代这一层不能再往响应上叠 `Cache-Control: no-cache` —— 1Panel 反代模板默认带这一行，会让 EdgeOne 对全站零缓存（2026-12-26 实测，静态 JS 与 HTML 全部 `eo-cache-status: MISS`；当时改成只对 Next 的 RSC 载荷保留 `no-cache`，其余交给源站头）。**在 1Panel 面板里重新保存这个反向代理会把它覆盖回无条件的 no-cache**，保存后记得验证：
+
+```bash
+# 连续两次，第二次应为 eo-cache-status: HIT，且 cache-control 里没有 no-cache
+curl -sD - -o /dev/null https://freeimg.shenzjd.com/_next/static/chunks/main-app-<hash>.js | grep -iE 'cache-control|eo-cache-status'
+```
 
 访问地址：`https://freeimg.shenzjd.com/`
 
