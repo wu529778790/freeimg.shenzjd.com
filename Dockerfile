@@ -1,5 +1,7 @@
 # 构建阶段：编译 Next.js(SSR + API)
-FROM node:22-alpine AS builder
+# node:24:运行时用 Node 内置 node:sqlite 读本地 SQLite(23.4 起无需 --experimental-sqlite flag,
+# node:22 线仍需 flag),升版本后与本地开发环境(v24)对齐
+FROM node:24-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -11,7 +13,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # 运行阶段：Next standalone 单进程服务(自带静态资源 + gzip)
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -35,10 +37,15 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
 
+# SQLite 数据库(压缩后随仓库进构建上下文,解压到默认路径 ./data/freeimg.db;
+# 可用 SQLITE_PATH 覆盖)。数据为只读备份,更新数据 = 替换 gz 后重新构建发版
+COPY data/freeimg.db.gz /tmp/freeimg.db.gz
+RUN mkdir -p ./data && gunzip -c /tmp/freeimg.db.gz > ./data/freeimg.db && rm /tmp/freeimg.db.gz
+
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD wget -qO- http://localhost:3000/ >/dev/null 2>&1 || exit 1
 
-# 运行时需注入 TURSO_URL / TURSO_AUTH_TOKEN
+# 运行时无需数据库凭据(SQLite 本地文件只读);历史 TURSO_* 环境变量已不再使用,可从 .env 移除
 CMD ["node", "server.js"]

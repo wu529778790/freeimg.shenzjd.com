@@ -9,7 +9,7 @@ import { guardRequest } from '../lib/bot-guard'
  * 从而只在 src/ 里查找 middleware —— 放根目录会被静默忽略(middleware-manifest 为空)。
  *
  * 为什么页面要单独拦:
- * /prompts 与 /prompts/<slug> 都是 force-dynamic(每次请求都要查 Turso + SSR 渲染),
+ * /prompts 与 /prompts/<slug> 都是 force-dynamic(每次请求都要查库 + SSR 渲染),
  * 爬虫只要循环翻页就能让服务端不停地查库与渲染 —— 不像 / 是静态预渲染。
  * 2026-10-26 的日志里那批爬虫就是冲着提示词库来的(API 侧 pageSize=100 全量翻页
  * 37812 次),所以页面与 API 两头都要拦。

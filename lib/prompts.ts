@@ -1,5 +1,5 @@
 import { unstable_cache } from 'next/cache'
-import { getDb } from './turso'
+import { execute as dbExecute } from './db'
 import { rewriteImgUrl } from './cdn'
 import type { PromptCategory, PromptItem } from '@/src/types'
 
@@ -78,13 +78,13 @@ export const PAGE_SIZE_MAX = 50
 const SEARCH_MAX_LEN = 50
 
 /** 提示词列表查询(分页 + 筛选 + 搜索)。
- *  数据几乎不变,用 unstable_cache 进程内缓存 1 小时,免去每次请求都打 Turso */
+ *  数据几乎不变,用 unstable_cache 进程内缓存 1 小时,免去重复查询 */
 export async function getPrompts(query: PromptQuery = {}): Promise<{
   list: PromptItem[]
   total: number
 }> {
   // 搜索词不可枚举,进缓存只会把 50MB 池刷爆(线上 9-25~10-26 被刷满过),
-  // 因此带 search 的请求直接查库;Turso 单页查询 p50 是 2ms/p90 9ms,扛得住
+  // 因此带 search 的请求直接查库;本地 SQLite 单页查询是微秒级,扛得住
   if (query.search && query.search.trim()) return queryPrompts(query)
   return getPromptsCached(query)
 }
@@ -93,7 +93,6 @@ async function queryPrompts(query: PromptQuery): Promise<{
   list: PromptItem[]
   total: number
 }> {
-  const db = getDb()
   const page = Math.max(1, query.page || 1)
   const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1, query.pageSize || 24))
 
@@ -116,11 +115,11 @@ async function queryPrompts(query: PromptQuery): Promise<{
 
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
 
-  const totalRes = await db.execute(`SELECT COUNT(*) AS cnt FROM prompts ${whereSql}`, args)
+  const totalRes = await dbExecute(`SELECT COUNT(*) AS cnt FROM prompts ${whereSql}`, args)
   const total = Number(totalRes.rows[0].cnt)
 
   const offset = (page - 1) * pageSize
-  const listRes = await db.execute(
+  const listRes = await dbExecute(
     `SELECT ${BASE_COLUMNS} FROM prompts ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`,
     [...args, pageSize, offset]
   )
@@ -143,8 +142,7 @@ export async function getHotPrompts(limit = 8): Promise<PromptItem[]> {
 
 const getHotPromptsCached = unstable_cache(
   async (limit: number) => {
-    const db = getDb()
-    const res = await db.execute(
+    const res = await dbExecute(
       `SELECT * FROM (
         SELECT ${BASE_COLUMNS}, ROW_NUMBER() OVER (
           PARTITION BY COALESCE(category_id, 0) ORDER BY featured DESC, views DESC, id DESC
@@ -174,8 +172,7 @@ export async function getCategories(): Promise<CategoryInfo[]> {
 
 const getCategoriesCached = unstable_cache(
   async () => {
-    const db = getDb()
-    const res = await db.execute(
+    const res = await dbExecute(
       `SELECT category_id AS id, category_name AS name, category_slug AS slug, category_dimension AS dimension, COUNT(*) AS count
        FROM prompts
        WHERE category_id IS NOT NULL
@@ -206,8 +203,7 @@ export async function getPromptBySlug(slug: string): Promise<PromptItem | null> 
 
 const getPromptBySlugCached = unstable_cache(
   async (slug: string): Promise<PromptItem | null> => {
-    const db = getDb()
-    const res = await db.execute(
+    const res = await dbExecute(
       `SELECT ${BASE_COLUMNS} FROM prompts WHERE slug = ? ORDER BY id DESC LIMIT 1`,
       [slug]
     )
@@ -224,8 +220,7 @@ export async function getAllPromptSlugs(): Promise<string[]> {
 
 const getAllPromptSlugsCached = unstable_cache(
   async (): Promise<string[]> => {
-    const db = getDb()
-    const res = await db.execute(
+    const res = await dbExecute(
       `SELECT DISTINCT slug FROM prompts WHERE slug IS NOT NULL AND slug != ''`
     )
     return res.rows

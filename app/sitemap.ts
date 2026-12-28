@@ -7,7 +7,7 @@ const SITE = 'https://freeimg.shenzjd.com'
 // 带 ?category= / ?page= / ?dimension= / ?search= 的列表变体不进 sitemap,
 // 它们统一 canonical 到 /prompts 且 noindex(见 app/prompts/page.tsx 的 generateMetadata)。
 //
-// force-dynamic:不在构建期预渲染(构建环境没有 Turso 凭据,预渲染只会固化空列表);
+// force-dynamic:不在构建期预渲染(Docker 构建阶段不解压数据库,预渲染只会固化空列表);
 // 每次请求走 getAllPromptSlugs 的 unstable_cache(24 小时),17k 条 slug 只查一次库。
 export const dynamic = 'force-dynamic'
 

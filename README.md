@@ -78,7 +78,7 @@ npm start
 - [Next.js 14](https://nextjs.org/) - React 框架
 - [React 18](https://react.dev/) - UI 框架
 - [TypeScript](https://www.typescriptlang.org/) - 类型系统
-- [Turso](https://turso.tech/) - 提示词库数据库（@libsql/client）
+- SQLite（Node 内置 `node:sqlite`，只读）- 提示词库数据库，文件随仓库/镜像分发
 - [Gitee AI](https://ai.gitee.com/) - 图片生成 API（FLUX.2-klein-4B）
 
 ## 🛡 访问守卫（bot-guard）
@@ -102,8 +102,8 @@ npm start
 覆盖范围：
 
 - 全部 `/api/*` —— route handler 内调用守卫，读运行时 env，`BOT_GUARD_KEY` / `BOT_GUARD=off` 随时可调
-- `/prompts` 与 `/prompts/<slug>` 页面 —— `src/middleware.ts` 拦截（matcher 写 `/prompts` 与 `/prompts/:path*`）。两者都是 `force-dynamic`，每翻一页 / 每打开一条详情都要查 Turso + SSR 渲染，爬虫循环抓取等于持续打库；详情页 URL 已全部写进 `sitemap.xml`，Googlebot 等搜索引擎爬虫与 GPTBot 等 AI 爬虫走 300 次/分钟的独立额度，不会被 UA 闸挡
-- `/sitemap.xml` 由 `app/sitemap.ts` 生成（`force-dynamic`，构建机没有 Turso 凭据，只能在请求时查库）：主页面 `/`、`/prompts` + 全部去重后的 `/prompts/<slug>`（约 1.7 万条，缓存 24 小时）。`/prompts?category=N&page=N` 这类查询变体一律 `noindex, follow` 且 canonical 指向 `/prompts`，不进 sitemap
+- `/prompts` 与 `/prompts/<slug>` 页面 —— `src/middleware.ts` 拦截（matcher 写 `/prompts` 与 `/prompts/:path*`）。两者都是 `force-dynamic`，每翻一页 / 每打开一条详情都要查库 + SSR 渲染，爬虫循环抓取等于持续打库；详情页 URL 已全部写进 `sitemap.xml`，Googlebot 等搜索引擎爬虫与 GPTBot 等 AI 爬虫走 300 次/分钟的独立额度，不会被 UA 闸挡
+- `/sitemap.xml` 由 `app/sitemap.ts` 生成（`force-dynamic`，构建期不解压数据库，只能在请求时查库）：主页面 `/`、`/prompts` + 全部去重后的 `/prompts/<slug>`（约 1.7 万条，缓存 24 小时）。`/prompts?category=N&page=N` 这类查询变体一律 `noindex, follow` 且 canonical 指向 `/prompts`，不进 sitemap
 - 静态页 `/` 不拦（构建期已预渲染成静态 HTML，不吃服务端算力）
 
 ⚠ 两个落地约束：
@@ -122,6 +122,16 @@ npm start
 | `BOT_GUARD_BULK_PAGE_SIZE` | 50 | 大分页判定线，超过即永久封（同时也是 `pageSize` 硬上限） |
 
 客户端 IP 取值链：`eo-connecting-ip`（EdgeOne 注入）→ `x-forwarded-for` 第一段 → `x-real-ip`。
+
+## 🗄 数据库（SQLite 本地只读）
+
+提示词数据存放在 `data/freeimg.db`（约 18k 条 prompts），**运行时只读、零写入、零外部服务**，不存在数据库配额/被打爆的问题（2026-12-28 起替代原线上 Turso，当时免费额度被读流量耗尽）。
+
+- 实现在 `lib/db.ts`：Node 内置 `node:sqlite`（无需第三方原生依赖，Docker Alpine 直接可用），对上层暴露与 libsql 兼容的 `execute(sql, args) => { rows }`
+- 数据进仓库方式：压缩为 `data/freeimg.db.gz`（约 29MB）提交，Docker 构建时解压到 `/app/data/freeimg.db`；仓库与镜像内都不放未压缩的 77MB 原文件
+- 路径可用 `SQLITE_PATH` 环境变量覆盖，默认相对启动目录解析（含 standalone chdir 的回退）
+- 更新数据流程：本地准备好新的 `freeimg.db` → `gzip -k9` 覆盖 `data/freeimg.db.gz` → 提交发版（gzip 后 git 存量约 30MB/次）
+- `scripts/import-to-turso.mjs` 等脚本保留为历史工具，运行时已不依赖 Turso
 
 ## 🚢 部署
 

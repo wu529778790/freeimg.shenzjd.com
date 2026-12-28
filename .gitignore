@@ -21,8 +21,9 @@ npm-debug.log*
 *.local
 .playwright-mcp
 
-# 本地数据(原始爬取备份,已导入 Turso 数据库)
-data/
+# 本地数据(原始爬取备份);freeimg.db.gz 是线上 SQLite 数据库,进仓库供 Docker 构建
+data/*
+!data/freeimg.db.gz
 
 # TypeScript 编译缓存
 tsconfig.tsbuildinfo
