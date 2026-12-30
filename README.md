@@ -102,7 +102,7 @@ npm start
 
 > 自己调试时注意：`/api/prompts?pageSize=100` 现在会永久封掉你的出口 IP。请用 `x-freeimg-key` 头带通行证，或把 IP 加进 `BOT_GUARD_ALLOW_IPS`。
 >
-> 用 curl / 脚本 UA 冒烟 `/prompts` 页面同样会被永久封，而且页面侧守卫读不到运行时 env，通行证与白名单都不生效（封禁表在进程内存，重启容器才清）。2026-12-25 部署后用 curl 冒烟，出口 IP 被封了 3 小时。探测线上页面请带浏览器 UA（`curl -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) …'`），或只测不经过守卫的 `/`。
+> 用 curl / 脚本 UA 冒烟 `/prompts` 页面同样会被永久封，而且页面侧守卫读不到运行时 env，通行证与白名单都不生效（封禁表在进程内存，重启容器才清）。2026-12-25 部署后用 curl 冒烟，出口 IP 被封了 3 小时。探测线上页面请带浏览器 UA（`curl -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) …'`），或只测不经过守卫的 `/`。2026-12-30 起 `/prompts*` 另有 Cookie 闸：带浏览器 UA 的 curl 拿不到 Cookie，只会收到 `X-Page-Gate: challenge` 挑战页（不会被封），要验正文需带 `Cookie: fi_gate=1`。
 
 覆盖范围：
 
