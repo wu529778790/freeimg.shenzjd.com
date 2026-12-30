@@ -153,6 +153,12 @@ const AI_BOT_RE =
 /** 已知爬虫(搜索引擎 + AI)的每分钟上限:比真人宽松一档,但仍限制异常高频抓取(超限也只走累进封禁,不永久封) */
 const SEARCH_BOT_RATE_PER_MIN = Number(process.env.BOT_GUARD_SEARCH_BOT_RATE_PER_MIN) || 300
 
+/** 是否为声明身份的已知爬虫(搜索引擎 + 主要 AI 搜索/训练爬虫)—— 页面侧 Cookie 闸也据此豁免 */
+export function isKnownCrawler(ua: string): boolean {
+  if (!ua) return false
+  return SEARCH_BOT_RE.test(ua) || AI_BOT_RE.test(ua)
+}
+
 /** IPv6 按 /64 归并(同一台机器的临时地址会变),IPv4 原样 */
 export function normalizeIp(ip: string): string {
   if (!ip) return '(未知)'
@@ -337,7 +343,14 @@ export function guardRequest(request: Request, opts: GuardOptions): NextResponse
   // 闸二:UA 不像真实浏览器(空 UA / 脚本 UA / 自动化工具)→ 永久封
   // 已知爬虫(搜索引擎 + AI)豁免:它们同样不满足浏览器 UA 形态,但页面需要被收录、被引用
   // (2026-10 线上实测 Googlebot 被误封;2026-12 GPTBot 全库被 403),这类只走频率闸、不碰 UA 闸。
-  const isKnownBot = SEARCH_BOT_RE.test(ua) || AI_BOT_RE.test(ua)
+  //
+  // 另:UA 伪装成正常 Chrome、但 Client Hints 漏出 HeadlessChrome 的无头浏览器,直接永久封。
+  // 真浏览器任何情况下都不会发 HeadlessChrome;该头缺失不惩罚(EdgeOne/CDN 可能不透传,免误伤)。
+  const isKnownBot = isKnownCrawler(ua)
+  if (!isKnownBot && /HeadlessChrome/i.test(request.headers.get('sec-ch-ua') || '')) {
+    ban(ip, 'headless', meta, true)
+    return blockResponse(bans.get(ip)!.until, ip)
+  }
   if (!isKnownBot && !looksLikeBrowser(ua)) {
     ban(ip, 'not_browser', meta, true)
     return blockResponse(bans.get(ip)!.until, ip)
@@ -352,10 +365,7 @@ export function guardRequest(request: Request, opts: GuardOptions): NextResponse
   //
   // 判定同时看头和 URL 参数:Next 的预取会带 next-router-prefetch / rsc 头与 ?_rsc=xxx,
   // 但内部头在某些链路会被剥掉,URL 参数更可靠。
-  const isPrefetch =
-    request.headers.get('next-router-prefetch') === '1' ||
-    request.headers.get('rsc') === '1' ||
-    request.url.includes('_rsc=')
+  const isPrefetch = isPrefetchRequest(request)
 
   // 已知爬虫(搜索引擎 + AI)用单独额度(默认 300 次/分钟),与真人阈值互不占用
   const rateLimit = isKnownBot ? SEARCH_BOT_RATE_PER_MIN : (opts.ratePerMin || RATE_PER_MIN)
@@ -364,6 +374,78 @@ export function guardRequest(request: Request, opts: GuardOptions): NextResponse
   }
 
   return null
+}
+
+/** 预取/软导航的 RSC 请求(Next 客户端跳转的 fetch,不是页面导航) */
+function isPrefetchRequest(request: Request): boolean {
+  return (
+    request.headers.get('next-router-prefetch') === '1' ||
+    request.headers.get('rsc') === '1' ||
+    request.url.includes('_rsc=')
+  )
+}
+
+/** 页面放行 Cookie:真浏览器首次打开 /prompts* 页面时由 JS 写入(1 年),之后直接放行 */
+export const GATE_COOKIE = 'fi_gate'
+
+function hasGateCookie(request: Request): boolean {
+  const raw = request.headers.get('cookie') || ''
+  return new RegExp(`(?:^|;\\s*)${GATE_COOKIE}=1(?:;|$)`).test(raw)
+}
+
+/**
+ * 静态页面导航的一次性 JS 挑战(Cookie 闸)。
+ *
+ * 背景(2026-12-30 日志复盘):一个分布式爬虫用 6,700+ 个轮换 IP(住宅代理 + 云主机)
+ * 每天抓走约 5,000~8,600 个详情页,UA 伪装成 65 种真实浏览器(随机 Chrome/Edge/360 版本),
+ * 连 Sec-Fetch-Mode/Dest、Accept、Accept-Language 都按浏览器模板伪造,甚至伪造
+ * google.com / 站内 referer;但它不执行 JS、不带任何 Cookie(ksj 格式实测 has_cookie=0),
+ * 也不会请求 /_next/static 资源。原有 UA 闸/频率闸对"单 IP 只抓一页"完全无效。
+ *
+ * 对策:对 /prompts* 的非已知爬虫请求,要求带本闸自己的持久 Cookie。
+ * - 真浏览器:首次访问收到极小的 JS 挑战页(no-store, 不进 CDN 缓存),脚本写 Cookie 后
+ *   立刻 reload 拿到正常页面;之后一年内不再触发。SEO/AI 声明爬虫(Googlebot 等)直接放行。
+ *   客户端软导航/RSC fetch 首次拿到挑战页会按 content-type 自动回退为整页导航(Next 内置
+ *   行为),随即走挑战 → cookie → 正常加载;注意 Next 中间件里 RSC/预取头与 ?_rsc 参数会被
+ *   Next 剥掉,所以这里不区分预取请求,一律走同一套挑战(否则会被加 RSC 头绕过拿正文)。
+ * - 不执行 JS 的脚本/爬虫:永远拿不到 Cookie,每次只能拿到挑战页(无正文),抓不到提示词内容。
+ * - 注意:EdgeOne 已缓存的正页(Cookie 无关)仍会直接给到无 Cookie 请求,
+ *   故单页被边缘缓存后的 60 秒内仍可能被抓;新页面/缓存过期后回到本闸。
+ * - 局限:Cookie 值写在挑战页脚本里,能执行 JS(或解析挑战页)且保存 Cookie 的爬虫
+ *   可自行通过挑战(后续靠行为/频率闸继续兜)。
+ */
+export function guardPageAccess(request: Request, opts: GuardOptions): NextResponse | null {
+  if (GUARD_DISABLED) return null
+
+  const rawIp = clientIp(request)
+  const ip = normalizeIp(rawIp)
+  if (ACCESS_KEY && (request.headers.get('x-freeimg-key') || '').trim() === ACCESS_KEY) return null
+  if (ALLOW_IPS.has(rawIp) || ALLOW_IPS.has(ip)) return null
+
+  const ua = request.headers.get('user-agent') || ''
+  if (isKnownCrawler(ua)) return null
+  if (hasGateCookie(request)) return null
+
+  const meta = `route=${opts.route} ua="${uaBrief(ua)}"`
+  logBlocked(ip, 'gate_challenge', meta)
+  const html =
+    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="robots" content="noindex">' +
+    '<title>加载中…</title><script>document.cookie="' +
+    GATE_COOKIE +
+    '=1; path=/; max-age=31536000; samesite=lax"+(location.protocol==="https:"?"; secure":"");' +
+    'if(document.cookie.indexOf("' +
+    GATE_COOKIE +
+    '=1")>-1)location.reload();else addEventListener("DOMContentLoaded",function(){document.body.textContent="请允许 Cookie 与 JavaScript 后刷新页面"});</script>' +
+    '</head><body style="margin:0;background:#000;color:#8e8e93;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh">正在验证浏览器…</body></html>'
+  return new NextResponse(html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      'X-Robots-Tag': 'noindex',
+      'X-Page-Gate': 'challenge'
+    }
+  })
 }
 
 /** 观测用:当前封禁数量(给健康检查/日志用) */

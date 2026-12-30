@@ -88,12 +88,17 @@ npm start
 判定（命中即封，返回 403 + `Retry-After`，不透露判定细节）：
 
 - UA 不像真实浏览器（curl / wget / python / axios / go-http-client / node-fetch / headless 等）→ **永久封**。搜索引擎爬虫（Googlebot / bingbot / Baiduspider / DuckDuckBot / YandexBot / Applebot 等）与已知 AI 爬虫（GPTBot / OAI-SearchBot / ClaudeBot / PerplexityBot / Bytespider / meta-externalagent 等，名单见 `AI_BOT_RE`）**豁免这条**：它们同样不像真实浏览器，但页面需要被收录、被 AI 搜索引用，改走下面的频率闸（不永久封，超限只走累进封）
+- UA 伪装成 Chrome 但 `sec-ch-ua` 里漏出 `HeadlessChrome` 的无头浏览器 → 永久封（真浏览器不会发这个值；缺这个头不惩罚，防 CDN 不透传误杀）
+- 已知爬虫（搜索引擎 + AI）不受 UA 闸影响，走单独的 300 次/分钟额度；页面 Cookie 闸同样豁免它们
+- 已知爬虫名单见 `SEARCH_BOT_RE` / `AI_BOT_RE`（`lib/bot-guard.ts`）；ShapBot、SemrushBot 等未列入的新爬虫仍按 `not_browser` 永久封
 - 请求 `pageSize > 50` → **永久封**。页面自身只用 24 条，会这么调的只有外部程序；这条专门堵「低频抓取」——线上有来源每 10 分钟拉一次 `page=1&pageSize=100`，频率永远撞不到每分钟阈值
 - 同 IP 每分钟请求数超过阈值（API 40、页面 90；搜索引擎与 AI 爬虫单独 300）→ 累进封
 
 封禁表在进程内存，重启清空。时长分两类：明确机器特征（脚本 UA、大分页）直接**永久**；频率超限可能是真人误判，给自愈机会，累进 `1h → 24h → 7d → 30d`。真浏览器 UA（含微信内置浏览器 / 小程序 WebView）不受 UA 闸影响。
 
 浏览器预取 / 软导航产生的 RSC 请求（带 `next-router-prefetch` / `rsc` 头或 `?_rsc=` 参数）单独记一笔、默认 300 次/分钟，不挤占正常请求额度。2026-10-26 首版用 40 次/分钟上线后，`/prompts` 页面几十个分类链接的预取把额度刷满，误封了 4 个真实设备，因此：页面内指向动态路由的 `<Link>` 一律 `prefetch={false}`（省掉几十次无谓 SSR），守卫侧再把这类请求单独计量。
+
+**页面 Cookie 闸（2026-12-30）**：`/prompts` 与 `/prompts/<slug>` 在 UA/频率闸之后还有一道一次性 JS 挑战 —— 不带 `fi_gate=1` Cookie 的非已知爬虫请求，会收到一个极小的 `no-store` 挑战页，脚本写入 Cookie 后立即 reload 拿到正文；已知爬虫（搜索引擎 + `AI_BOT_RE` 里的 AI 爬虫）直接放行。来源：2026-12-23 起一个分布式爬虫用 6,700+ 个轮换 IP（住宅代理 + 云主机）日均抓走 3,000~8,600 个详情页，UA 伪装成 65 种真实浏览器、连 `Sec-Fetch-*` / `Accept-Language` / 站内与 `google.com` referer 都按浏览器模板伪造，但**不执行 JS、不带 Cookie**（临时 `ksj` 扩展日志实测 `has_cookie=0`），单 IP 只抓一页所以原有 UA/频率闸拦不住。Next 中间件里 RSC/预取头与 `?_rsc` 参数会被 Next 剥掉，挑战对预取/RSC 一律统一生效（客户端收到非 flight 响应会回退整页导航，随即正常过挑战）。局限：EdgeOne 已缓存的正页对无 Cookie 请求仍会直接返回（缓存 TTL 60 秒窗口内），能执行 JS 且保存 Cookie 的爬虫可通过挑战，后续再靠频率/行为闸兜底。
 
 > 自己调试时注意：`/api/prompts?pageSize=100` 现在会永久封掉你的出口 IP。请用 `x-freeimg-key` 头带通行证，或把 IP 加进 `BOT_GUARD_ALLOW_IPS`。
 >

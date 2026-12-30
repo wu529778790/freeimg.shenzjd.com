@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { guardRequest } from '../lib/bot-guard'
+import { guardPageAccess, guardRequest } from '../lib/bot-guard'
 
 /**
  * 页面侧访问守卫(挂 /prompts 与 /prompts/<slug> 详情页,两条都是 force-dynamic)。
@@ -28,11 +28,15 @@ import { guardRequest } from '../lib/bot-guard'
  * 页面守卫的阈值固定走这里的入参;API 侧的开关与通行证仍由 route handler 读取运行时 env。
  */
 export function middleware(request: NextRequest) {
-  const blocked = guardRequest(request, {
+  const opts = {
     route: request.nextUrl.pathname,
     ratePerMin: 90
-  })
+  }
+  const blocked = guardRequest(request, opts)
   if (blocked) return blocked
+  // 第二道:一次性 JS 挑战 Cookie 闸(挡不执行 JS 的分布式抓取;已知爬虫豁免,见 lib/bot-guard.ts)
+  const gated = guardPageAccess(request, opts)
+  if (gated) return gated
   return NextResponse.next()
 }
 
