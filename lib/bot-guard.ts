@@ -57,10 +57,32 @@ const PERMANENT_UNTIL = Number.MAX_SAFE_INTEGER
  * 轮流抓 /prompts,逐 IP 封禁永远追不上换 IP 速度,只能整段拉黑。这类 SEO 爬虫
  * 不会有真人从同段访问,误伤风险可忽略;以后再发现成段扫站的往这里加。
  *
+ * 2026-12-30 日志复盘:分布式抓取爬虫的 IP 约 84% 落在腾讯云 / 阿里云 / 华为云
+ * (whois ASN 核对:AS132203 / AS45090 腾讯云、AS45102 阿里云、AS136907 华为云)。
+ * 这批云主机 IP 的浏览器能执行 JS,能绕过页面 Cookie 挑战;消费级宽带/住宅代理段
+ * 多数不执行 JS,已被 Cookie 闸挡住。这里按日志实测出现的 /16 段整段拉黑。
+ * 注意不含 EdgeOne 边缘节点网段(回源 remote_addr),客户端 IP 取 XFF/EO 头,不受影响。
+ *
  * 名单写死在代码里而非 env:middleware 跑在 edge 沙箱,运行时 env 读不到
  * (构建时内联),env 改了页面侧也不会生效。
  */
-const BLOCK_CIDRS = ['85.208.96.0/24', '185.191.171.0/24']
+const BLOCK_CIDRS = [
+  // SemrushBot(2026-11-04)
+  '85.208.96.0/24',
+  '185.191.171.0/24',
+  // 腾讯云 AS132203 / AS45090(2026-12-30 抓取爬虫实测)
+  '43.128.0.0/16', '43.133.0.0/16', '43.134.0.0/16', '43.138.0.0/16', '43.140.0.0/16',
+  '43.143.0.0/16', '43.153.0.0/16', '43.156.0.0/16', '43.159.0.0/16', '43.163.0.0/16',
+  '43.172.0.0/16', '43.173.0.0/16', '43.179.0.0/16', '49.232.0.0/16', '49.233.0.0/16',
+  '62.234.0.0/16', '81.70.0.0/16', '82.156.0.0/16', '82.157.0.0/16', '101.32.0.0/16',
+  '101.42.0.0/16', '101.43.0.0/16', '119.28.0.0/16', '120.53.0.0/16', '129.226.0.0/16',
+  '140.143.0.0/16', '150.109.0.0/16', '152.136.0.0/16', '42.193.0.0/16',
+  // 阿里云 AS45102(2026-12-30 抓取爬虫实测)
+  '8.209.0.0/16', '8.211.0.0/16', '8.220.0.0/16', '47.79.0.0/16', '47.82.0.0/16',
+  '47.91.0.0/16', '47.245.0.0/16', '47.254.0.0/16',
+  // 华为云 AS136907(2026-12-30 抓取爬虫实测)
+  '159.138.0.0/16'
+]
 
 /** IPv4 点分串 → 32 位整数;格式非法(含 IPv6)返回 null */
 function ipv4ToInt(ip: string): number | null {
@@ -315,11 +337,12 @@ export function guardRequest(request: Request, opts: GuardOptions): NextResponse
   const ua = request.headers.get('user-agent') || ''
   const meta = `route=${opts.route} ua="${uaBrief(ua)}"`
 
-  // 闸零:整段拉黑名单。命中直接永久封,后续请求走下面的封禁表短路。
+  // 闸零:整段拉黑名单。命中直接永久 403。
+  // 不写入 bans 表:整段网段会有大量轮换 IP,永久条目只增不减会把内存表撑爆。
   const cidr = inBlockedCidr(ip)
   if (cidr) {
-    ban(ip, 'cidr_block', `cidr=${cidr} ${meta}`, true)
-    return blockResponse(bans.get(ip)!.until, ip)
+    logBlocked(ip, 'cidr_block', `duration=permanent level=1 cidr=${cidr} ${meta}`)
+    return blockResponse(PERMANENT_UNTIL, ip)
   }
 
   // 已封禁直接拒
@@ -428,15 +451,32 @@ export function guardPageAccess(request: Request, opts: GuardOptions): NextRespo
 
   const meta = `route=${opts.route} ua="${uaBrief(ua)}"`
   logBlocked(ip, 'gate_challenge', meta)
+  // 挑战脚本除写 Cookie 外还做一层自动化指纹判定(2026-12-30 补):
+  // - navigator.webdriver === true(Puppeteer/Playwright 默认)直接判定为自动化;
+  // - 桌面 Chromium:platform 必须与 UA 声明的系统一致(伪造 UA 不伪造 platform 的必中);
+  //   navigator.plugins 为 0(桌面实机 Chromium 至少带内置 PDF 插件,无头环境通常为空)。
+  // 未通过就不写 Cookie,始终停在挑战页拿不到正文。真机浏览器不受影响。
+  const script =
+    `(function(){var ua=navigator.userAgent||'',p=String(navigator.platform||''),` +
+    `c=/Chrome\\/|Chromium\\/|Edg\\/|OPR\\//.test(ua),b=false;` +
+    `if(navigator.webdriver===true)b=true;` +
+    `if(c){if(p==='')b=true;` +
+    `if(/Windows NT/.test(ua)&&p.indexOf('Win')!==0)b=true;` +
+    `if(/Macintosh|Mac OS X/.test(ua)&&!/Mac|iPad|iPhone|iPod/.test(p))b=true;` +
+    `if(/Android/.test(ua)&&!/Linux|Android/.test(p))b=true;` +
+    `if(/Linux/.test(ua)&&!/Android/.test(ua)&&!/Linux|X11/.test(p))b=true;` +
+    `if(!/Mobile|Android|iPhone|iPad/.test(ua)&&(!navigator.plugins||navigator.plugins.length===0))b=true;}` +
+    `if(b){document.body.textContent='请使用正常浏览器访问';return;}` +
+    `document.cookie='${GATE_COOKIE}=1; path=/; max-age=31536000; samesite=lax'+(location.protocol==='https:'?'; secure':'');` +
+    `if(document.cookie.indexOf('${GATE_COOKIE}=1')>-1)location.reload();` +
+    `else document.body.textContent='请允许 Cookie 与 JavaScript 后刷新页面';})();`
   const html =
     '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="robots" content="noindex">' +
-    '<title>加载中…</title><script>document.cookie="' +
-    GATE_COOKIE +
-    '=1; path=/; max-age=31536000; samesite=lax"+(location.protocol==="https:"?"; secure":"");' +
-    'if(document.cookie.indexOf("' +
-    GATE_COOKIE +
-    '=1")>-1)location.reload();else addEventListener("DOMContentLoaded",function(){document.body.textContent="请允许 Cookie 与 JavaScript 后刷新页面"});</script>' +
-    '</head><body style="margin:0;background:#000;color:#8e8e93;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh">正在验证浏览器…</body></html>'
+    '<title>加载中…</title></head>' +
+    '<body style="margin:0;background:#000;color:#8e8e93;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh">正在验证浏览器…' +
+    '<script>' +
+    script +
+    '</script></body></html>'
   return new NextResponse(html, {
     status: 200,
     headers: {

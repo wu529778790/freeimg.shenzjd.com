@@ -87,6 +87,7 @@ npm start
 
 判定（命中即封，返回 403 + `Retry-After`，不透露判定细节）：
 
+- IP 落在整段拉黑名单（`BLOCK_CIDRS`：SemrushBot 两个 /24 + 2026-12-30 抓取爬虫实测的腾讯云/阿里云/华为云 /16）→ 永久封（直接 403，不逐 IP 记账）
 - UA 不像真实浏览器（curl / wget / python / axios / go-http-client / node-fetch / headless 等）→ **永久封**。搜索引擎爬虫（Googlebot / bingbot / Baiduspider / DuckDuckBot / YandexBot / Applebot 等）与已知 AI 爬虫（GPTBot / OAI-SearchBot / ClaudeBot / PerplexityBot / Bytespider / meta-externalagent 等，名单见 `AI_BOT_RE`）**豁免这条**：它们同样不像真实浏览器，但页面需要被收录、被 AI 搜索引用，改走下面的频率闸（不永久封，超限只走累进封）
 - UA 伪装成 Chrome 但 `sec-ch-ua` 里漏出 `HeadlessChrome` 的无头浏览器 → 永久封（真浏览器不会发这个值；缺这个头不惩罚，防 CDN 不透传误杀）
 - 已知爬虫（搜索引擎 + AI）不受 UA 闸影响，走单独的 300 次/分钟额度；页面 Cookie 闸同样豁免它们
@@ -98,7 +99,9 @@ npm start
 
 浏览器预取 / 软导航产生的 RSC 请求（带 `next-router-prefetch` / `rsc` 头或 `?_rsc=` 参数）单独记一笔、默认 300 次/分钟，不挤占正常请求额度。2026-10-26 首版用 40 次/分钟上线后，`/prompts` 页面几十个分类链接的预取把额度刷满，误封了 4 个真实设备，因此：页面内指向动态路由的 `<Link>` 一律 `prefetch={false}`（省掉几十次无谓 SSR），守卫侧再把这类请求单独计量。
 
-**页面 Cookie 闸（2026-12-30）**：`/prompts` 与 `/prompts/<slug>` 在 UA/频率闸之后还有一道一次性 JS 挑战 —— 不带 `fi_gate=1` Cookie 的非已知爬虫请求，会收到一个极小的 `no-store` 挑战页，脚本写入 Cookie 后立即 reload 拿到正文；已知爬虫（搜索引擎 + `AI_BOT_RE` 里的 AI 爬虫）直接放行。来源：2026-12-23 起一个分布式爬虫用 6,700+ 个轮换 IP（住宅代理 + 云主机）日均抓走 3,000~8,600 个详情页，UA 伪装成 65 种真实浏览器、连 `Sec-Fetch-*` / `Accept-Language` / 站内与 `google.com` referer 都按浏览器模板伪造，但**不执行 JS、不带 Cookie**（临时 `ksj` 扩展日志实测 `has_cookie=0`），单 IP 只抓一页所以原有 UA/频率闸拦不住。Next 中间件里 RSC/预取头与 `?_rsc` 参数会被 Next 剥掉，挑战对预取/RSC 一律统一生效（客户端收到非 flight 响应会回退整页导航，随即正常过挑战）。局限：EdgeOne 已缓存的正页对无 Cookie 请求仍会直接返回（缓存 TTL 60 秒窗口内），能执行 JS 且保存 Cookie 的爬虫可通过挑战，后续再靠频率/行为闸兜底。
+**页面 Cookie 闸（2026-12-30）**：`/prompts` 与 `/prompts/<slug>` 在 UA/频率闸之后还有一道一次性 JS 挑战 —— 不带 `fi_gate=1` Cookie 的非已知爬虫请求，会收到一个极小的 `no-store` 挑战页，脚本写入 Cookie 后立即 reload 拿到正文；已知爬虫（搜索引擎 + `AI_BOT_RE` 里的 AI 爬虫）直接放行。来源：2026-12-23 起一个分布式爬虫用 6,700+ 个轮换 IP（住宅代理 + 云主机）日均抓走 3,000~8,600 个详情页，UA 伪装成 65 种真实浏览器、连 `Sec-Fetch-*` / `Accept-Language` / 站内与 `google.com` referer 都按浏览器模板伪造，但**不执行 JS、不带 Cookie**（临时 `ksj` 扩展日志实测 `has_cookie=0`），单 IP 只抓一页所以原有 UA/频率闸拦不住。Next 中间件里 RSC/预取头与 `?_rsc` 参数会被 Next 剥掉，挑战对预取/RSC 一律统一生效（客户端收到非 flight 响应会回退整页导航，随即正常过挑战）。
+
+**2026-12-30 上线后的补强**：部署后日志发现约 1/4~1/3 的抓取客户端能执行 JS（收到挑战页后 1~3 秒 reload 拿到正文），且这些 IP 全在腾讯云 / 阿里云 / 华为云（AS132203、AS45090、AS45102、AS136907，whois 核对）；消费级宽带/住宅代理段多不执行 JS，已被 Cookie 闸挡住。因此补了两层：① 挑战页脚本加入自动化指纹判定（`navigator.webdriver`、Chromium 的 `navigator.platform` 与 UA 系统一致性、桌面 Chromium 的 `navigator.plugins` 为 0），未通过不写 Cookie，永远停在挑战页；② `BLOCK_CIDRS` 加入日志实测出的腾讯云/阿里云/华为云 /16 网段（约覆盖该类流量的 84%），命中直接永久 403，不再逐 IP 记账（防内存表被轮换 IP 撑爆）。局限：能执行 JS 且伪造完整指纹的住宅代理爬虫仍可通过挑战；EdgeOne 已缓存的正页（TTL 60 秒窗口内）仍会直接返回给无 Cookie 请求。
 
 > 自己调试时注意：`/api/prompts?pageSize=100` 现在会永久封掉你的出口 IP。请用 `x-freeimg-key` 头带通行证，或把 IP 加进 `BOT_GUARD_ALLOW_IPS`。
 >
